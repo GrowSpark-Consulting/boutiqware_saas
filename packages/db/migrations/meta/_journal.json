@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797240116946,
+      "tag": "0000_flaky_paper_doll",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797248107992,
+      "tag": "0001_customer_phone_partial",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797250058358,
+      "tag": "0002_transaction_custom_category",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797250871213,
+      "tag": "0003_hr_live_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797606784507,
+      "tag": "0004_pricing_mode",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "@bw/db",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json -w --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "generate": "drizzle-kit generate",
+    "migrate": "tsx scripts/migrate.ts",
+    "check-rls": "tsx scripts/check-rls.ts",
+    "studio": "drizzle-kit studio"
+  },
+  "dependencies": {
+    "@bw/domain": "workspace:*",
+    "dotenv": "^17.2.0",
+    "drizzle-orm": "^0.45.0",
+    "pg": "^8.16.0",
+    "uuidv7": "^1.0.2"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.0",
+    "drizzle-kit": "^0.31.4",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3"
+  }
+}

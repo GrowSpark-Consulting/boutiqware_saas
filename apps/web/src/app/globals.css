@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+/*
+ * BoutiqueWare design tokens.
+ * One palette, defined once. Pages use these semantic scales (bg-primary-600, text-ink-700, ...) and never raw hues.
+ *   primary   midnight navy: buttons, links, active states, sidebar
+ *   secondary muted indigo: supporting highlights and secondary badges
+ *   accent    refined teal: positive emphasis, "live" and today markers
+ *   success   muted emerald, warning soft amber, danger refined red: status only
+ *   ink       cool slate neutrals: text, borders, surfaces
+ */
+@theme {
+  --breakpoint-xs: 475px;
+  --breakpoint-3xl: 1920px;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --color-primary-50: #f2f5fb;
+  --color-primary-100: #e3e9f4;
+  --color-primary-200: #c6d2e8;
+  --color-primary-300: #9bb0d3;
+  --color-primary-400: #6b87b9;
+  --color-primary-500: #4a69a0;
+  --color-primary-600: #2a487d;
+  --color-primary-700: #1f3865;
+  --color-primary-800: #182c51;
+  --color-primary-900: #12213d;
+  --color-primary-950: #0b1527;
+
+  --color-secondary-50: #f4f5fb;
+  --color-secondary-100: #e6e8f6;
+  --color-secondary-200: #cdd1ec;
+  --color-secondary-300: #a8aedd;
+  --color-secondary-400: #8088c9;
+  --color-secondary-500: #646eb6;
+  --color-secondary-600: #4f5aa0;
+  --color-secondary-700: #404a85;
+  --color-secondary-800: #343c6c;
+  --color-secondary-900: #2a3057;
+  --color-secondary-950: #181b33;
+
+  --color-accent-50: #eff9f8;
+  --color-accent-100: #d5f0ed;
+  --color-accent-200: #aadfd9;
+  --color-accent-300: #77c8c0;
+  --color-accent-400: #46aba3;
+  --color-accent-500: #2d8f88;
+  --color-accent-600: #217671;
+  --color-accent-700: #1d5f5b;
+  --color-accent-800: #1b4d4a;
+  --color-accent-900: #1a413f;
+
+  --color-success-50: #eff9f3;
+  --color-success-100: #d8f1e2;
+  --color-success-200: #b3e2c8;
+  --color-success-300: #83cca6;
+  --color-success-400: #52b080;
+  --color-success-500: #339563;
+  --color-success-600: #277a50;
+  --color-success-700: #206142;
+  --color-success-800: #1c4e37;
+  --color-success-900: #18412f;
+
+  --color-warning-50: #fdf8ec;
+  --color-warning-100: #faefcc;
+  --color-warning-200: #f4de9b;
+  --color-warning-300: #ecc864;
+  --color-warning-400: #e2ae34;
+  --color-warning-500: #cc9420;
+  --color-warning-600: #aa7616;
+  --color-warning-700: #865b15;
+  --color-warning-800: #6d4a16;
+  --color-warning-900: #5a3e15;
+
+  --color-danger-50: #fdf3f3;
+  --color-danger-100: #fbe3e3;
+  --color-danger-200: #f6c8c8;
+  --color-danger-300: #ee9f9f;
+  --color-danger-400: #e26f6f;
+  --color-danger-500: #d14a4a;
+  --color-danger-600: #b73636;
+  --color-danger-700: #962c2c;
+  --color-danger-800: #7b2a2a;
+  --color-danger-900: #662828;
+
+  --color-ink-50: #f7f8fa;
+  --color-ink-100: #eef1f5;
+  --color-ink-200: #e1e5eb;
+  --color-ink-300: #cbd1db;
+  --color-ink-400: #8892a5;
+  --color-ink-500: #636d80;
+  --color-ink-600: #4d576a;
+  --color-ink-700: #384153;
+  --color-ink-800: #252d3c;
+  --color-ink-900: #171d2a;
+  --color-ink-950: #0c111b;
+
+  /* Quiet elevation: hairline plus a soft drop. Nothing heavier than hover/modal. */
+  --shadow-xs: 0 1px 1px rgba(16, 24, 40, 0.04);
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 1px rgba(16, 24, 40, 0.03);
+  --shadow-md: 0 2px 6px -1px rgba(16, 24, 40, 0.07), 0 1px 3px rgba(16, 24, 40, 0.04);
+  --shadow-lg: 0 8px 20px -6px rgba(16, 24, 40, 0.1), 0 2px 6px rgba(16, 24, 40, 0.04);
+  --shadow-xl: 0 14px 32px -10px rgba(16, 24, 40, 0.14), 0 4px 10px rgba(16, 24, 40, 0.05);
+  --shadow-2xl: 0 24px 56px -16px rgba(16, 24, 40, 0.22);
+  --shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.05), 0 4px 12px -4px rgba(16, 24, 40, 0.06);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 16px -8px rgba(16, 24, 40, 0.08);
+  --shadow-hover: 0 10px 28px -10px rgba(16, 24, 40, 0.18);
+
+  /* Corner radius: controls 8-12px, cards 12-16px, nothing rounder. */
+  --radius-3xl: 1.25rem;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-ink-50 font-sans text-ink-800 antialiased;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::selection {
+  background: var(--color-primary-200);
+  color: var(--color-primary-950);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary-500);
+  outline-offset: 2px;
+}
+
+/* Custom scrollbars */
+.styled-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.styled-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.styled-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-ink-300);
+  border-radius: 20px;
+}
+.styled-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-ink-400);
+}
+
+/* Sidebar nav scrolls without a visible scrollbar */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm;
+  }
+  body {
+    background: white !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+@keyframes progressShift {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}

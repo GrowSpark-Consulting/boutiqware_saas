@@ -1,0 +1,1 @@
+ALTER TABLE "org_settings" ADD COLUMN "pricing_mode" text DEFAULT 'range' NOT NULL;

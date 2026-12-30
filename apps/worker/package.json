@@ -1,0 +1,25 @@
+{
+  "name": "@bw/worker",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc-watch -p tsconfig.json --onSuccess \"node dist/main.js\"",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@bw/db": "workspace:*",
+    "@bw/domain": "workspace:*",
+    "@sentry/node": "^10.0.0",
+    "bullmq": "^5.56.0",
+    "dotenv": "^17.2.0",
+    "ioredis": "^5.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsc-watch": "^7.1.1",
+    "typescript": "~5.9.3"
+  }
+}
