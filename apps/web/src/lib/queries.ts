@@ -79,12 +79,12 @@ export function usePricingMode(): PricingMode {
   return useMe().data?.settings?.pricingMode ?? 'range';
 }
 
-/** Live fetches the count on load and on window focus; also refreshed every 30 s. */
+/** Live updates arrive via socket.io; 60 s poll and focus refetch remain as fallback. */
 export function useUnreadCount() {
   return useQuery({
     queryKey: qk.unread,
     queryFn: () => get<{ count: number }>('/notifications/unread-count'),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
 }

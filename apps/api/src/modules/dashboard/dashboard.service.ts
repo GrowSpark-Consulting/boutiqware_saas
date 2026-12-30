@@ -40,27 +40,43 @@ export class DashboardService {
     return ctx.branchId ? sql`and (${sql.raw(alias)}.branch_id = ${ctx.branchId} or ${sql.raw(alias)}.branch_id is null)` : sql``;
   }
 
-  private async moneyTotals(tx: Tx, ctx: TenantContext, from: string, to: string) {
+  private async moneySummary(tx: Tx, ctx: TenantContext, from: string, to: string, today: string) {
     const day = sql`(t.occurred_at at time zone ${ctx.timezone})::date`;
+    const inRange = sql`${day} between ${from}::date and ${to}::date`;
+    const isToday = sql`${day} = ${today}::date`;
     const [r] = (
       await tx.execute(sql`
-        select coalesce(sum(amount_paise) filter (where type='income'),0)::bigint income,
-               coalesce(sum(amount_paise) filter (where type='expense'),0)::bigint expense,
-               coalesce(sum(amount_paise) filter (where type='income' and account='hand-cash'),0)::bigint hc_income,
-               coalesce(sum(amount_paise) filter (where type='expense' and account='hand-cash'),0)::bigint hc_expense,
-               coalesce(sum(amount_paise) filter (where type='income' and account='bank'),0)::bigint bank_income,
-               coalesce(sum(amount_paise) filter (where type='expense' and account='bank'),0)::bigint bank_expense,
-               count(*)::int count
-        from transactions t where ${day} between ${from}::date and ${to}::date`)
+        select
+          coalesce(sum(amount_paise) filter (where type='income' and ${inRange}),0)::bigint r_income,
+          coalesce(sum(amount_paise) filter (where type='expense' and ${inRange}),0)::bigint r_expense,
+          coalesce(sum(amount_paise) filter (where type='income' and ${isToday}),0)::bigint t_income,
+          coalesce(sum(amount_paise) filter (where type='expense' and ${isToday}),0)::bigint t_expense,
+          coalesce(sum(amount_paise) filter (where type='income' and account='hand-cash' and ${isToday}),0)::bigint t_hc_income,
+          coalesce(sum(amount_paise) filter (where type='expense' and account='hand-cash' and ${isToday}),0)::bigint t_hc_expense,
+          coalesce(sum(amount_paise) filter (where type='income' and account='bank' and ${isToday}),0)::bigint t_bank_income,
+          coalesce(sum(amount_paise) filter (where type='expense' and account='bank' and ${isToday}),0)::bigint t_bank_expense,
+          count(*) filter (where ${isToday})::int t_count,
+          coalesce(sum(case when type='income' then amount_paise else -amount_paise end) filter (where account='hand-cash'),0)::bigint hand_cash,
+          coalesce(sum(case when type='income' then amount_paise else -amount_paise end) filter (where account='bank'),0)::bigint bank
+        from transactions t`)
     ).rows as Row[];
     const n = (k: string) => Number(r![k]);
     return {
-      totalIncomePaise: n('income'),
-      totalExpensePaise: n('expense'),
-      netAmountPaise: n('income') - n('expense'),
-      count: n('count'),
-      handCash: { incomePaise: n('hc_income'), expensePaise: n('hc_expense'), balancePaise: n('hc_income') - n('hc_expense') },
-      bank: { incomePaise: n('bank_income'), expensePaise: n('bank_expense'), balancePaise: n('bank_income') - n('bank_expense') },
+      revenue: {
+        totalRevenuePaise: n('r_income'),
+        totalExpensePaise: n('r_expense'),
+        netProfitPaise: n('r_income') - n('r_expense'),
+      },
+      today: {
+        date: today,
+        totalIncomePaise: n('t_income'),
+        totalExpensePaise: n('t_expense'),
+        netAmountPaise: n('t_income') - n('t_expense'),
+        count: n('t_count'),
+        handCash: { incomePaise: n('t_hc_income'), expensePaise: n('t_hc_expense'), balancePaise: n('t_hc_income') - n('t_hc_expense') },
+        bank: { incomePaise: n('t_bank_income'), expensePaise: n('t_bank_expense'), balancePaise: n('t_bank_income') - n('t_bank_expense') },
+      },
+      balances: { handCashPaise: n('hand_cash'), bankPaise: n('bank'), totalPaise: n('hand_cash') + n('bank') },
     };
   }
 
@@ -71,55 +87,58 @@ export class DashboardService {
       const today = todayInTz(ctx.timezone);
       const od = sql`(o.order_date at time zone ${ctx.timezone})::date`;
       const td = sql`(now() at time zone ${ctx.timezone})::date`;
-      const [orders] = (
+      const [ordRow] = (
         await tx.execute(sql`
-          select count(*)::int total,
-                 count(*) filter (where ${od} = ${td})::int today,
-                 count(*) filter (where ${od} >= ${td} - extract(dow from ${td})::int)::int this_week,
-                 count(*) filter (where date_trunc('month', ${od}) = date_trunc('month', ${td}))::int this_month,
-                 count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date)::int in_range,
-                 count(*) filter (where o.delivery_date < ${td} and o.status not in ('delivered','cancelled','draft'))::int overdue,
-                 count(*) filter (where o.delivery_date = ${td} and o.status not in ('delivered','cancelled','draft'))::int due_today,
-                 count(*) filter (where o.delivery_date = ${td} + 1 and o.status not in ('delivered','cancelled','draft'))::int due_tomorrow,
-                 count(*) filter (where o.status = 'confirmed')::int confirmed,
-                 count(*) filter (where o.status in ('in-progress','cutting','stitching','trial','finishing'))::int in_progress,
-                 count(*) filter (where o.status = 'ready-to-delivery')::int ready,
-                 count(*) filter (where o.status = 'delivered')::int delivered,
-                 count(*) filter (where o.status = 'cancelled')::int cancelled,
-                 count(*) filter (where o.status = 'draft')::int draft,
-                 count(*) filter (where o.payment_status = 'pending' and o.status <> 'cancelled')::int payment_pending,
-                 count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date and o.status in ('confirmed','draft'))::int range_pending,
-                 count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date and o.status in ('in-progress','cutting','stitching','trial','finishing'))::int range_progress,
-                 count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date and o.status = 'ready-to-delivery')::int range_ready,
-                 count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date and o.status = 'delivered')::int range_delivered
-          from orders o where o.deleted_at is null ${this.branch(ctx)}`)
+          with ord as (
+            select count(*)::int total,
+                   count(*) filter (where ${od} = ${td})::int today,
+                   count(*) filter (where ${od} >= ${td} - extract(dow from ${td})::int)::int this_week,
+                   count(*) filter (where date_trunc('month', ${od}) = date_trunc('month', ${td}))::int this_month,
+                   count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date)::int in_range,
+                   count(*) filter (where o.delivery_date < ${td} and o.status not in ('delivered','cancelled','draft'))::int overdue,
+                   count(*) filter (where o.delivery_date = ${td} and o.status not in ('delivered','cancelled','draft'))::int due_today,
+                   count(*) filter (where o.delivery_date = ${td} + 1 and o.status not in ('delivered','cancelled','draft'))::int due_tomorrow,
+                   count(*) filter (where o.status = 'confirmed')::int confirmed,
+                   count(*) filter (where o.status in ('in-progress','cutting','stitching','trial','finishing'))::int in_progress,
+                   count(*) filter (where o.status = 'ready-to-delivery')::int ready,
+                   count(*) filter (where o.status = 'delivered')::int delivered,
+                   count(*) filter (where o.status = 'cancelled')::int cancelled,
+                   count(*) filter (where o.status = 'draft')::int draft,
+                   count(*) filter (where o.payment_status = 'pending' and o.status <> 'cancelled')::int payment_pending,
+                   count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date and o.status in ('confirmed','draft'))::int range_pending,
+                   count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date and o.status in ('in-progress','cutting','stitching','trial','finishing'))::int range_progress,
+                   count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date and o.status = 'ready-to-delivery')::int range_ready,
+                   count(*) filter (where ${od} between ${r.from}::date and ${r.to}::date and o.status = 'delivered')::int range_delivered,
+                   coalesce(sum(greatest(coalesce(o.final_amount_paise, o.total_min_paise) - o.total_paid_paise, 0)) filter (where o.status not in ('cancelled','draft')),0)::bigint outstanding_min_paise,
+                   coalesce(sum(greatest(coalesce(o.final_amount_paise, o.total_max_paise) - o.total_paid_paise, 0)) filter (where o.status not in ('cancelled','draft')),0)::bigint outstanding_max_paise
+            from orders o where o.deleted_at is null ${this.branch(ctx)}
+          )
+          select
+            row_to_json(ord) as ord,
+            (select count(*)::int from order_drafts) as drafts,
+            coalesce((select json_agg(p) from (
+              select o.payment_status status, count(*)::int count,
+                     coalesce(sum(coalesce(o.final_amount_paise, o.total_max_paise)),0)::bigint total_amount_paise,
+                     coalesce(sum(o.total_paid_paise),0)::bigint total_paid_paise
+              from orders o where o.deleted_at is null and o.status not in ('cancelled','draft') ${this.branch(ctx)} group by 1
+            ) p), '[]'::json) as pay
+          from ord`)
       ).rows as Row[];
-      const pay = await tx.execute(sql`
-        select o.payment_status status, count(*)::int count,
-               coalesce(sum(coalesce(o.final_amount_paise, o.total_max_paise)),0)::bigint total_amount_paise,
-               coalesce(sum(o.total_paid_paise),0)::bigint total_paid_paise
-        from orders o where o.deleted_at is null and o.status not in ('cancelled','draft') ${this.branch(ctx)} group by 1`);
-      const [{ drafts }] = (await tx.execute<{ drafts: number }>(sql`select count(*)::int drafts from order_drafts`)).rows;
-      const [outstanding] = (
-        await tx.execute(sql`
-          select coalesce(sum(greatest(coalesce(o.final_amount_paise, o.total_min_paise) - o.total_paid_paise, 0)),0)::bigint outstanding_min_paise,
-                 coalesce(sum(greatest(coalesce(o.final_amount_paise, o.total_max_paise) - o.total_paid_paise, 0)),0)::bigint outstanding_max_paise
-          from orders o where o.deleted_at is null and o.status not in ('cancelled','draft') ${this.branch(ctx)}`)
-      ).rows as Row[];
-      const [all] = (
-        await tx.execute(sql`
-          select coalesce(sum(case when type='income' then amount_paise else -amount_paise end) filter (where account='hand-cash'),0)::bigint hand_cash,
-                 coalesce(sum(case when type='income' then amount_paise else -amount_paise end) filter (where account='bank'),0)::bigint bank
-          from transactions`)
-      ).rows as Row[];
-      const range = await this.moneyTotals(tx, ctx, r.from, r.to);
+      const ord = (ordRow!.ord ?? {}) as Row;
+      const outstanding = {
+        outstandingMinPaise: Number(ord.outstanding_min_paise ?? 0),
+        outstandingMaxPaise: Number(ord.outstanding_max_paise ?? 0),
+      };
+      delete ord.outstanding_min_paise;
+      delete ord.outstanding_max_paise;
+      const money = await this.moneySummary(tx, ctx, r.from, r.to, today);
       return {
         ...r,
-        revenue: { totalRevenuePaise: range.totalIncomePaise, totalExpensePaise: range.totalExpensePaise, netProfitPaise: range.netAmountPaise },
-        orders: { ...camelRow<Row>(orders!), savedDrafts: Number(drafts), paymentBreakdown: camelRows<Row>(pay.rows) },
-        receivables: camelRow<Row>(outstanding!),
-        today: { date: today, ...(await this.moneyTotals(tx, ctx, today, today)) },
-        balances: { handCashPaise: Number(all!.hand_cash), bankPaise: Number(all!.bank), totalPaise: Number(all!.hand_cash) + Number(all!.bank) },
+        revenue: money.revenue,
+        orders: { ...camelRow<Row>(ord), savedDrafts: Number(ordRow!.drafts ?? 0), paymentBreakdown: camelRows<Row>((ordRow!.pay ?? []) as Row[]) },
+        receivables: outstanding,
+        today: money.today,
+        balances: money.balances,
       };
     });
   }
@@ -298,36 +317,41 @@ export class DashboardService {
     return this.dbs.tx(ctx, async (tx) => {
       const r = dashboardRange(q.range, ctx.timezone, q.from, q.to);
       const cd = sql`(j.completed_at at time zone ${ctx.timezone})::date`;
-      const [jobs] = (
-        await tx.execute(sql`
-          select count(*) filter (where j.overall_status = 'open')::int open,
-                 count(*) filter (where j.overall_status = 'open' and s.person_id is not null)::int assigned,
-                 count(*) filter (where j.overall_status = 'open' and s.person_id is null)::int pending,
-                 count(*) filter (where j.overall_status = 'completed' and ${cd} between ${r.from}::date and ${r.to}::date)::int done,
-                 count(*) filter (where j.overall_status = 'open' and j.estimated_delivery < (now() at time zone ${ctx.timezone})::date)::int overdue
-          from jobs j left join job_stages s on s.job_id = j.id and s.stage_key = j.current_stage_key
-          where j.is_active`)
-      ).rows as Row[];
-      const stages = await tx.execute(sql`
-        select j.current_stage_key stage_key, coalesce(d.label, initcap(j.current_stage_key)) label, count(*)::int jobs,
-               count(*) filter (where s.person_id is null)::int unassigned
-        from jobs j left join workflow_stage_defs d on d.key = j.current_stage_key
-        left join job_stages s on s.job_id = j.id and s.stage_key = j.current_stage_key
-        where j.overall_status = 'open' and j.is_active and j.current_stage_key is not null
-        group by 1, 2, d.sort order by d.sort nulls last`);
       const sd = sql`(s.completed_at at time zone ${ctx.timezone})::date`;
-      const workers = await tx.execute(sql`
-        select p.id, p.code, p.name, p.type, p.is_available,
-               count(s.id) filter (where s.state <> 'completed' and j.overall_status = 'open')::int open_stages,
-               count(s.id) filter (where s.state = 'completed' and ${sd} between ${r.from}::date and ${r.to}::date)::int completed_in_range
-        from people p left join job_stages s on s.person_id = p.id left join jobs j on j.id = s.job_id
-        where p.deleted_at is null and p.is_active
-        group by p.id order by open_stages desc, completed_in_range desc, p.name`);
-      const w = camelRows<Row>(workers.rows);
+      const [row] = (
+        await tx.execute(sql`
+          select
+            (select row_to_json(jb) from (
+              select count(*) filter (where j.overall_status = 'open')::int open,
+                     count(*) filter (where j.overall_status = 'open' and s.person_id is not null)::int assigned,
+                     count(*) filter (where j.overall_status = 'open' and s.person_id is null)::int pending,
+                     count(*) filter (where j.overall_status = 'completed' and ${cd} between ${r.from}::date and ${r.to}::date)::int done,
+                     count(*) filter (where j.overall_status = 'open' and j.estimated_delivery < (now() at time zone ${ctx.timezone})::date)::int overdue
+              from jobs j left join job_stages s on s.job_id = j.id and s.stage_key = j.current_stage_key
+              where j.is_active
+            ) jb) as jobs,
+            coalesce((select json_agg(st) from (
+              select j.current_stage_key stage_key, coalesce(d.label, initcap(j.current_stage_key)) label, count(*)::int jobs,
+                     count(*) filter (where s.person_id is null)::int unassigned
+              from jobs j left join workflow_stage_defs d on d.key = j.current_stage_key
+              left join job_stages s on s.job_id = j.id and s.stage_key = j.current_stage_key
+              where j.overall_status = 'open' and j.is_active and j.current_stage_key is not null
+              group by 1, 2, d.sort order by d.sort nulls last
+            ) st), '[]'::json) as stages,
+            coalesce((select json_agg(wk) from (
+              select p.id, p.code, p.name, p.type, p.is_available,
+                     count(s.id) filter (where s.state <> 'completed' and j.overall_status = 'open')::int open_stages,
+                     count(s.id) filter (where s.state = 'completed' and ${sd} between ${r.from}::date and ${r.to}::date)::int completed_in_range
+              from people p left join job_stages s on s.person_id = p.id left join jobs j on j.id = s.job_id
+              where p.deleted_at is null and p.is_active
+              group by p.id order by open_stages desc, completed_in_range desc, p.name
+            ) wk), '[]'::json) as workers`)
+      ).rows as Row[];
+      const w = camelRows<Row>((row?.workers ?? []) as Row[]);
       return {
         ...r,
-        jobs: camelRow<Row>(jobs!),
-        stages: camelRows<Row>(stages.rows),
+        jobs: camelRow<Row>((row?.jobs ?? {}) as Row),
+        stages: camelRows<Row>((row?.stages ?? []) as Row[]),
         staff: { total: w.length, available: w.filter((x) => x.isAvailable).length, busy: w.filter((x) => x.openStages > 0).length },
         workers: w,
       };

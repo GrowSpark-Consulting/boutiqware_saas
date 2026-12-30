@@ -17,8 +17,11 @@ export function createPool(connectionString: string, max = 10): pg.Pool {
   return new pg.Pool({
     connectionString,
     max,
-    idleTimeoutMillis: 30_000,
-    ssl: /sslmode=require|neon\.tech/.test(connectionString) ? { rejectUnauthorized: false } : undefined,
+    idleTimeoutMillis: 120_000,
+    connectionTimeoutMillis: 15_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+    ssl: /sslmode=require|sslmode=verify-full|neon\.tech/.test(connectionString) ? { rejectUnauthorized: false } : undefined,
   });
 }
 

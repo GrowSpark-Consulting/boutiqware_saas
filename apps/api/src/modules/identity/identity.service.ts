@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { uuidv7 } from 'uuidv7';
 import {
-  and, asc, count, eq, ne, sql, withTenant,
+  and, count, eq, ne, sql, withTenant,
   organizations, orgSettings, branches, memberships, categories, users, planLimits, subscriptions,
   seedOrgBasics, seedCatalog, type BusinessType,
 } from '@bw/db';
@@ -63,19 +63,61 @@ export class IdentityService {
     const m = ctx ? { organizationId: ctx.orgId } : await this.membershipFor(user.id);
     if (!m) return { user, isSuperAdmin, organization: null, settings: null, branches: [], currentBranchId: null, limits: null };
     return withTenant(this.dbs.db, { orgId: m.organizationId, userId: user.id }, async (tx) => {
-      const [org] = await tx.select().from(organizations).where(eq(organizations.id, m.organizationId));
-      const [settings] = await tx.select().from(orgSettings).where(eq(orgSettings.organizationId, m.organizationId));
-      const brs = await tx.select().from(branches).where(eq(branches.organizationId, m.organizationId)).orderBy(asc(branches.createdAt));
-      const [limits] = org ? await tx.select().from(planLimits).where(eq(planLimits.plan, org.plan)) : [];
-      const trial = org?.plan === 'trial' ? trialUsage(await ordersTaken(tx, m.organizationId)) : null;
+      const [row] = (
+        await tx.execute<{
+          org: typeof organizations.$inferSelect | null;
+          settings: typeof orgSettings.$inferSelect | null;
+          branches: (typeof branches.$inferSelect)[];
+          limits: typeof planLimits.$inferSelect | null;
+          orders_taken: number;
+        }>(sql`
+          select
+            (select row_to_json(x) from (
+              select id, name, slug, owner_user_id as "ownerUserId", business_type as "businessType",
+                     plan, trial_ends_at as "trialEndsAt", status, onboarding_done as "onboardingDone",
+                     onboarding_step as "onboardingStep", created_at as "createdAt", updated_at as "updatedAt"
+              from organizations where id = ${m.organizationId} limit 1
+            ) x) as org,
+            (select row_to_json(s) from (
+              select id, organization_id as "organizationId", owner_name as "ownerName", logo_url as "logoUrl",
+                     address, phone, email, gstin, invoice_footer as "invoiceFooter",
+                     invoice_tax_percent as "invoiceTaxPercent", invoice_prefix as "invoicePrefix",
+                     timezone, currency, crm_rules as "crmRules", scan_pin_required as "scanPinRequired",
+                     scan_pin_hash as "scanPinHash", pricing_mode as "pricingMode",
+                     created_at as "createdAt", updated_at as "updatedAt"
+              from org_settings where organization_id = ${m.organizationId} limit 1
+            ) s) as settings,
+            coalesce((select json_agg(b order by b."createdAt" asc) from (
+              select id, organization_id as "organizationId", name, address, phone,
+                     is_default as "isDefault", is_active as "isActive", max_orders_per_day as "maxOrdersPerDay",
+                     created_at as "createdAt", updated_at as "updatedAt"
+              from branches where organization_id = ${m.organizationId}
+            ) b), '[]'::json) as branches,
+            (select row_to_json(pl) from (
+              select p.plan, p.label, p.price_paise as "pricePaise", p.max_branches as "maxBranches",
+                     p.max_staff as "maxStaff", p.whatsapp_per_month as "whatsappPerMonth",
+                     p.razorpay_plan_id as "razorpayPlanId", p.features
+              from plan_limits p
+              join organizations o on o.plan = p.plan
+              where o.id = ${m.organizationId} limit 1
+            ) pl) as limits,
+            (select count(*)::int from orders where organization_id = ${m.organizationId}) as orders_taken
+        `)
+      ).rows;
+      const org = row?.org ?? null;
+      const settings = row?.settings ?? null;
+      const brs = row?.branches ?? [];
+      const limits = row?.limits ?? null;
+      const trial = org?.plan === 'trial' ? trialUsage(Number(row?.orders_taken ?? 0)) : null;
       const { scanPinHash, ...safeSettings } = settings ?? ({} as typeof orgSettings.$inferSelect);
       return {
         user,
         isSuperAdmin,
-        organization: org ?? null,
+        organization: org,
         settings: settings
           ? {
               ...safeSettings,
+              invoiceTaxPercent: Number(safeSettings.invoiceTaxPercent ?? 0),
               // logoUrl holds the storage key; the shell shows this short-lived signed URL.
               logoDisplayUrl: await this.storage.downloadUrl(settings.logoUrl).catch(() => null),
               scanPinSet: !!scanPinHash,
@@ -84,7 +126,7 @@ export class IdentityService {
           : null,
         branches: brs,
         currentBranchId: ctx?.branchId ?? brs.find((b) => b.isDefault)?.id ?? brs[0]?.id ?? null,
-        limits: limits ?? null,
+        limits,
         trial,
       };
     });

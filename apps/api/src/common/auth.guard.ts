@@ -1,12 +1,11 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { fromNodeHeaders } from 'better-auth/node';
-import { and, eq, memberships, organizations, orgSettings, branches, withTenant } from '@bw/db';
+import { eq, memberships, sql, withTenant } from '@bw/db';
 import { auth } from './auth';
 import { DbService } from './db.service';
 import { ALLOW_NO_ORG, IS_PUBLIC, SUPER_ADMIN, type TenantContext } from './context';
 import { TRIAL_ORDER_LIMIT } from '@bw/domain';
-import { ordersTaken } from './limits';
 import { AppError } from './errors';
 import { env } from '../env';
 
@@ -116,26 +115,43 @@ export class AuthGuard implements CanActivate {
     }
 
     const loaded = await withTenant(this.dbs.db, { orgId, userId }, async (tx) => {
-      const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId!)).limit(1);
-      const [settings] = await tx.select().from(orgSettings).where(eq(orgSettings.organizationId, orgId!)).limit(1);
-      const brs = await tx
-        .select({ id: branches.id, isDefault: branches.isDefault })
-        .from(branches)
-        .where(and(eq(branches.organizationId, orgId!), eq(branches.isActive, true)));
-      const trialOrdersUsed = org?.plan === 'trial' ? await ordersTaken(tx, orgId!) : null;
-      return { org, settings, brs, trialOrdersUsed };
+      const [row] = (
+        await tx.execute<{
+          name: string | null;
+          status: string | null;
+          plan: string | null;
+          timezone: string | null;
+          branches: Array<{ id: string; isDefault: boolean }>;
+          trial_orders_used: number | null;
+        }>(sql`
+          select
+            o.name,
+            o.status,
+            o.plan,
+            s.timezone,
+            coalesce((select json_agg(json_build_object('id', b.id, 'isDefault', b.is_default))
+              from branches b where b.organization_id = ${orgId!} and b.is_active), '[]'::json) as branches,
+            case when o.plan = 'trial' then (select count(*)::int from orders where organization_id = ${orgId!}) else null end as trial_orders_used
+          from organizations o
+          left join org_settings s on s.organization_id = o.id
+          where o.id = ${orgId!}
+          limit 1
+        `)
+      ).rows;
+      return row ?? null;
     });
-    if (!loaded.org) return null;
-    const fallbackBranch = loaded.brs.find((b) => b.isDefault)?.id ?? loaded.brs[0]?.id ?? null;
+    if (!loaded?.name || !loaded.status || !loaded.plan) return null;
+    const brs = loaded.branches ?? [];
+    const fallbackBranch = brs.find((b) => b.isDefault)?.id ?? brs[0]?.id ?? null;
     const entry: CachedMembership = {
       orgId,
-      orgName: loaded.org.name,
-      status: loaded.org.status,
-      plan: loaded.org.plan,
-      trialOrdersUsed: loaded.trialOrdersUsed,
-      timezone: loaded.settings?.timezone ?? 'Asia/Kolkata',
-      defaultBranchId: defaultBranchId && loaded.brs.some((b) => b.id === defaultBranchId) ? defaultBranchId : fallbackBranch,
-      branchIds: loaded.brs.map((b) => b.id),
+      orgName: loaded.name,
+      status: loaded.status,
+      plan: loaded.plan,
+      trialOrdersUsed: loaded.trial_orders_used === null ? null : Number(loaded.trial_orders_used),
+      timezone: loaded.timezone ?? 'Asia/Kolkata',
+      defaultBranchId: defaultBranchId && brs.some((b) => b.id === defaultBranchId) ? defaultBranchId : fallbackBranch,
+      branchIds: brs.map((b) => b.id),
       at: Date.now(),
     };
     cache.set(key, entry);

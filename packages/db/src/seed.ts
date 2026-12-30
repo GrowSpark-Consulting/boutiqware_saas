@@ -117,17 +117,16 @@ export async function seedOrgBasics(tx: DbOrTx, orgId: string): Promise<void> {
     )
     .onConflictDoNothing();
 
-  for (const tpl of STANDARD_TEMPLATES) {
-    const [row] = await tx
-      .insert(s.workflowTemplates)
-      .values({ organizationId: orgId, name: tpl.name, isDefault: tpl.name === 'standard' })
-      .onConflictDoNothing()
-      .returning();
-    if (!row) continue;
-    await tx.insert(s.workflowTemplateStages).values(
-      tpl.stages.map((key, i) => ({ organizationId: orgId, templateId: row.id, stageKey: key, position: i + 1 })),
-    );
-  }
+  const insertedTpls = await tx
+    .insert(s.workflowTemplates)
+    .values(STANDARD_TEMPLATES.map((tpl) => ({ organizationId: orgId, name: tpl.name, isDefault: tpl.name === 'standard' })))
+    .onConflictDoNothing()
+    .returning();
+  const stageValues = insertedTpls.flatMap((row) => {
+    const tpl = STANDARD_TEMPLATES.find((t) => t.name === row.name);
+    return tpl ? tpl.stages.map((key, i) => ({ organizationId: orgId, templateId: row.id, stageKey: key, position: i + 1 })) : [];
+  });
+  if (stageValues.length) await tx.insert(s.workflowTemplateStages).values(stageValues);
 
   await tx
     .insert(s.whatsappTemplates)
@@ -138,13 +137,16 @@ export async function seedOrgBasics(tx: DbOrTx, orgId: string): Promise<void> {
 /** Categories, items with price ranges, size fields and measurement templates for the business type. */
 export async function seedCatalog(tx: DbOrTx, orgId: string, type: BusinessType): Promise<void> {
   const catalog = type === 'mens' ? MENS : type === 'womens' ? WOMENS : [...WOMENS, ...MENS.filter((c) => c.category !== 'Alterations')];
-  let sort = 0;
-  for (const c of catalog) {
-    const [cat] = await tx.insert(s.categories).values({ organizationId: orgId, name: c.category, sort: sort++ }).returning();
-    await tx.insert(s.items).values(
-      c.items.map(([name, min, max]) => ({ organizationId: orgId, categoryId: cat!.id, name, priceMinPaise: min, priceMaxPaise: max })),
-    );
-  }
+  const insertedCats = await tx
+    .insert(s.categories)
+    .values(catalog.map((c, i) => ({ organizationId: orgId, name: c.category, sort: i })))
+    .returning();
+  const catIdByName = new Map(insertedCats.map((c) => [c.name, c.id]));
+  const itemValues = catalog.flatMap((c) => {
+    const catId = catIdByName.get(c.category);
+    return catId ? c.items.map(([name, min, max]) => ({ organizationId: orgId, categoryId: catId, name, priceMinPaise: min, priceMaxPaise: max })) : [];
+  });
+  if (itemValues.length) await tx.insert(s.items).values(itemValues);
 
   const fieldDefs = type === 'mens' ? MENS_FIELDS : type === 'womens' ? WOMENS_FIELDS : [...WOMENS_FIELDS, ...MENS_FIELDS.filter((f) => !WOMENS_FIELDS.some((w) => w[0] === f[0]))];
   const fields = await tx
@@ -154,14 +156,19 @@ export async function seedCatalog(tx: DbOrTx, orgId: string, type: BusinessType)
   const byName = new Map(fields.map((f) => [f.name, f.id]));
 
   const templates = type === 'mens' ? MENS_TEMPLATES : type === 'womens' ? WOMENS_TEMPLATES : [...WOMENS_TEMPLATES, ...MENS_TEMPLATES];
-  for (const [name, garmentType, fieldNames] of templates) {
-    const [tpl] = await tx.insert(s.sizeTemplates).values({ organizationId: orgId, name, garmentType }).returning();
-    await tx.insert(s.sizeTemplateFields).values(
-      fieldNames
-        .filter((f) => byName.has(f))
-        .map((f, i) => ({ organizationId: orgId, templateId: tpl!.id, fieldId: byName.get(f)!, required: i < 3, sort: i })),
-    );
-  }
+  const insertedSizeTpls = await tx
+    .insert(s.sizeTemplates)
+    .values(templates.map(([name, garmentType]) => ({ organizationId: orgId, name, garmentType })))
+    .returning();
+  const tplIdByName = new Map(insertedSizeTpls.map((t) => [t.name, t.id]));
+  const tplFieldValues = templates.flatMap(([name, , fieldNames]) => {
+    const templateId = tplIdByName.get(name);
+    if (!templateId) return [];
+    return fieldNames
+      .filter((f) => byName.has(f))
+      .map((f, i) => ({ organizationId: orgId, templateId, fieldId: byName.get(f)!, required: i < 3, sort: i }));
+  });
+  if (tplFieldValues.length) await tx.insert(s.sizeTemplateFields).values(tplFieldValues);
 }
 
 export const PLAN_LIMITS = [

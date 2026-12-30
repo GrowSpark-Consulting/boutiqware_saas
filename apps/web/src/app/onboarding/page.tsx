@@ -352,7 +352,6 @@ export default function OnboardingPage() {
 
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: qk.me });
-    await qc.refetchQueries({ queryKey: qk.me });
   };
   const next = async () => {
     await refresh();
